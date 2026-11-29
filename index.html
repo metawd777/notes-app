@@ -394,6 +394,9 @@ textarea{
 .rep-t{width:100%;border-collapse:collapse;font-size:var(--fs-s)}
 .rep-t th{text-align:left;font-weight:600;color:var(--dim);padding:4px 6px 4px 0;border-bottom:1px solid var(--border)}
 .rep-t td{padding:5px 6px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.rep-t.tight th,.rep-t.tight td{padding:4px 5px 4px 0;white-space:nowrap}
+.rep-wide{overflow-x:auto}
+@media print{ .rep-wide{overflow:visible} }
 .rep-box{height:80px;border:1px solid var(--border);border-radius:var(--r-s)}
 
 @media print{
@@ -1602,6 +1605,97 @@ function reportStats(from, to){
   };
 }
 
+/* «Внесено» — не украшение. Врач спрашивает: вы это в тот день
+   записали или вспомнили потом? Разница между записью вечером того же
+   дня и восстановлением по памяти через неделю — разница в том, чему
+   верить. Время берём из той же отметки, которой помечается правка
+   задним числом, и говорим прямо: «в тот день» или дату. */
+function p2(n){ return String(n).padStart(2, '0'); }
+
+function enteredText(rec){
+  const raw = rec && (rec.updated || rec.created);
+  if (!raw) return '—';
+  const t = new Date(raw);
+  if (isNaN(t.getTime())) return '—';
+  const iso = t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate());
+  const hm = p2(t.getHours()) + ':' + p2(t.getMinutes());
+  return (iso === rec.date ? 'в тот день' : human(iso)) + ', ' + hm;
+}
+
+function nowText(){
+  const t = new Date();
+  return human(isoToday()) + ', ' + p2(t.getHours()) + ':' + p2(t.getMinutes());
+}
+
+/* Отчёт на бумаге отдельным файлом. На айфоне, добавленном на домашний
+   экран, `window.print()` не делает ничего: системной печати в этом
+   режиме iOS не даёт, и кнопка молча не работала. Поэтому отчёт
+   собирается в самостоятельный HTML — со своими стилями, без вкладок и
+   кнопок — и уходит либо в «Поделиться» (оттуда «Сохранить в Файлы»,
+   а из Файлов — «Напечатать»), либо обычной загрузкой файла. */
+function standalone(){
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+         navigator.standalone === true;
+}
+
+const PRINT_CSS =
+  'body{margin:24px;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;' +
+    'color:#000;background:#fff}' +
+  'h2{font-size:22px;margin:0 0 4px}h3{font-size:17px;margin:20px 0 6px}' +
+  'p{margin:0 0 8px}' +
+  'table{width:100%;border-collapse:collapse;margin:0 0 8px;font-size:14px}' +
+  'th,td{border:1px solid #BBB;padding:5px 7px;text-align:left;vertical-align:top}' +
+  'th{background:#F0F0F0;font-weight:600}' +
+  '.rep-note{font-size:13px;color:#444}' +
+  '.rep-sub{font-size:13px;color:#444}' +
+  '.rep-lead{font-size:15px}' +
+  '.rep-box{border:1px solid #BBB;height:150px;margin:0 0 10px}' +
+  '.rep-q li{margin-bottom:4px}.rep-q li.done{text-decoration:line-through;color:#555}' +
+  'svg{max-width:100%;height:auto}' +
+  '@page{margin:14mm}';
+
+function reportHtml(){
+  const src = $('report');
+  if (!src) return '';
+  const node = src.cloneNode(true);
+  node.querySelectorAll('.no-print').forEach(n => n.remove());
+  node.querySelectorAll('.print-only').forEach(n => n.removeAttribute('class'));
+  // Цвета графика живут в переменных темы; в отдельном файле их нет,
+  // поэтому подставляем вычисленные, а бумагу делаем белой.
+  const cs = getComputedStyle(document.documentElement);
+  const vars = ['accent', 'sleep', 'side', 'line', 'border', 'track', 'dim',
+                'lvl1', 'lvl2', 'lvl3', 'lvl4', 'on-lvl', 'on-accent'];
+  const root = ':root{--bg:#fff;--surface:#fff;--text:#000;' +
+    vars.map(v => '--' + v + ':' + (cs.getPropertyValue('--' + v).trim() || '#555') + ';').join('') +
+    '}';
+  return '<!doctype html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    '<title>Дневник состояния — отчёт</title>\n<style>' + root + PRINT_CSS + '</style>\n' +
+    '</head>\n<body>\n' + node.innerHTML + '\n</body>\n</html>\n';
+}
+
+function saveReport(){
+  const html = reportHtml();
+  if (!html) { flash('Отчёт не собрался', true); return; }
+  const name = 'дневник-' + isoToday() + '.html';
+  try {
+    const file = new File([html], name, { type:'text/html' });
+    if (navigator.canShare && navigator.canShare({ files:[file] })) {
+      navigator.share({ files:[file], title:'Дневник состояния' })
+        .then(() => flash('Отчёт отправлен'), () => {});
+      return;
+    }
+  } catch (e) { /* File или canShare нет — уходим на обычную загрузку */ }
+  const url = URL.createObjectURL(new Blob([html], { type:'text/html' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
+  flash('Отчёт сохранён файлом');
+}
+
 function renderReport(){
   const r = reportRange();
   const st = reportStats(r.from, r.to);
@@ -1626,6 +1720,30 @@ function renderReport(){
     return '<tr><td>' + sc.name + '</td><td>' + (m ? fix(m.avg) : '—') +
            '</td><td>' + (m ? m.n : 0) + '</td></tr>';
   }).join('');
+
+  // По дням — то, чего в отчёте не хватало: врач видит не только
+  // средние, но и сам ход, и когда каждая строка была внесена.
+  const epCount = {};
+  st.eps.forEach(e => { epCount[e.date] = (epCount[e.date] || 0) + 1; });
+  const dayCols = visibleScales().filter(sc => !sc.weekly);
+  const dayList = st.list.filter(d => hasAnyData(d) || epCount[d.date])
+    .sort((a, b) => a.date < b.date ? -1 : 1);
+  // Таблица на 30 строк должна влезать в телефон и в лист: дата числом,
+  // часы в виде 6:45, приём одним словом.
+  const shortDate = iso => Number(iso.slice(8)) + '.' + iso.slice(5, 7);
+  const shortSleep = h => (h === null || h === undefined) ? '—'
+    : Math.floor(h) + ':' + p2(Math.round((h - Math.floor(h)) * 60));
+  const shortIntake = v => v === 'принял' ? 'да' : v === 'пропустил' ? 'нет'
+    : v === 'частично' ? 'част.' : '—';
+  const dayRows = dayList.length
+    ? dayList.map(d => '<tr><td>' + shortDate(d.date) + (d.backfill ? ' ∗' : '') + '</td>' +
+        '<td>' + esc(enteredText(d)) + '</td>' +
+        dayCols.map(sc => '<td>' +
+          (d.scales[sc.id] === undefined ? '—' : d.scales[sc.id]) + '</td>').join('') +
+        '<td>' + shortSleep(d.sleepH) + '</td>' +
+        '<td>' + shortIntake(d.intake) + '</td>' +
+        '<td>' + (epCount[d.date] || '—') + '</td></tr>').join('')
+    : '<tr><td colspan="' + (4 + dayCols.length) + '">за период ничего не записано</td></tr>';
 
   const scoreRows = st.scores.length
     ? st.scores.map(s => '<tr><td>' + human(s.date) + '</td><td>' +
@@ -1697,6 +1815,22 @@ function renderReport(){
             'шкалы дневника — от 0 до 4. Это разные шкалы, складывать их нельзя.</p>'
         : '') +
 
+      '<h3 class="rep-h3">По дням</h3>' +
+      // На телефоне таблица шире экрана: последний столбец просто
+      // обрезался. Внутри отчёта она прокручивается вбок, на бумаге
+      // печатается целиком.
+      '<div class="rep-wide">' +
+      '<table class="rep-t tight"><thead><tr><th>Дата</th><th>Внесено</th>' +
+        dayCols.map(sc => '<th>' + sc.name + '</th>').join('') +
+        '<th>Сон</th><th>Приём</th><th>Записей</th></tr></thead>' +
+        '<tbody>' + dayRows + '</tbody></table></div>' +
+      '<p class="rep-note">Приём: да — принял, нет — пропустил, част. — принял ' +
+        'частично. Сон в часах и минутах. ' +
+        '«Внесено» — когда строка была записана: «в тот день» ' +
+        'или дата, если заполняли позже; такие дни помечены ∗. Это не придирка ' +
+        'к пациенту: запись вечером того же дня и восстановленная по памяти через ' +
+        'неделю — разного веса. Прочерк значит «не отмечено», а не ноль.</p>' +
+
       '<h3 class="rep-h3">Побочные эффекты</h3>' +
       '<table class="rep-t"><thead><tr><th>Что</th><th>Дней</th><th>Средняя тяжесть</th></tr></thead>' +
         '<tbody>' + sideRows + '</tbody></table>' +
@@ -1712,7 +1846,8 @@ function renderReport(){
             (st.eps.length > 40 ? '. Показаны последние 40.' : '.') + '</p>' +
           '<table class="rep-t"><thead><tr><th>Когда</th><th>Что было</th></tr></thead>' +
           '<tbody>' + st.eps.slice(-40).map(e =>
-            '<tr><td>' + human(e.date) + (e.time ? ', ' + e.time : '') + '</td><td>' +
+            '<tr><td>' + human(e.date) + (e.time ? ', ' + e.time : '') +
+            '<br><span class="rep-sub">внесено ' + esc(enteredText(e)) + '</span></td><td>' +
             esc(epTitle(e)) +
             (e.emo.length
               ? '<br><span class="rep-sub">' +
@@ -1738,7 +1873,7 @@ function renderReport(){
       '<h3 class="rep-h3">Заметки врача</h3>' +
       '<div class="rep-box"></div>' +
       '<p class="rep-note">Данные введены самим пациентом. Это не диагноз и не оценка ' +
-        'лечения. Напечатано ' + human(isoToday()) + '.</p>' +
+        'лечения. Отчёт сформирован ' + nowText() + '.</p>' +
     '</div>' +
 
     // Вопросы приходят в голову между приёмами и к приёму забываются.
@@ -1759,8 +1894,15 @@ function renderReport(){
 
     '<button class="btn no-print" type="button" id="repPrint" style="margin-top:var(--s3)">' +
       'Распечатать или сохранить в PDF</button>' +
-    '<p class="flow-note no-print">На айфоне: кнопка откроет системную печать — ' +
-      'оттуда «Поделиться» сохраняет PDF в Файлы.</p>' +
+    '<button class="btn quiet no-print" type="button" id="repFile">' +
+      'Сохранить отчёт файлом</button>' +
+    '<p class="flow-note no-print">' + (standalone()
+      ? 'Приложение открыто с домашнего экрана, а там iOS системную печать не ' +
+        'даёт — кнопка сохранит отчёт файлом. Дальше: «Файлы» → открыть файл → ' +
+        '«Поделиться» → «Напечатать», оттуда же он сохраняется в PDF.'
+      : 'Кнопка откроет системную печать: оттуда отчёт сохраняется в PDF. ' +
+        'Вторая кнопка сохраняет его отдельным файлом — его можно переслать ' +
+        'или распечатать с другого устройства.') + '</p>' +
     '<p class="saved no-print" id="saved"></p>';
 
   document.querySelectorAll('#repSeg button').forEach(b =>
@@ -1771,7 +1913,11 @@ function renderReport(){
   });
   $('qNew').addEventListener('keydown', e => { if (e.key === 'Enter') $('qAdd').click(); });
 
-  $('repPrint').addEventListener('click', () => window.print());
+  $('repPrint').addEventListener('click', () => {
+    if (standalone()) { saveReport(); return; }
+    window.print();
+  });
+  $('repFile').addEventListener('click', saveReport);
 }
 
 /* ── экран «Шкалы» ───────────────────────────────────────────── */
@@ -3620,6 +3766,8 @@ window.__mh = {
   get skipped(){ return skipped; },
   get meta(){ return meta; },
   snapshot: snapshot,
+  reportHtml: reportHtml,
+  standalone: standalone,
   readCopy: readCopy,
   applyImport: applyImport,
   queueSave: queueSave,
