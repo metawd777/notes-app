@@ -45,6 +45,44 @@
   /* тяжесть дня в календаре: один тон, четыре ступени */
   --lvl1:#E3EBE7; --lvl2:#C2D6CE; --lvl3:#9CBBB0; --lvl4:#7FA698; --on-lvl:#1F2220;
 }
+/* Расцветки светлой темы. Выбираются в настройках; в тёмной теме не
+   действуют — она одна. Меняются бумага, цвет выбора и ступени
+   календаря; синий сна и терракота побочки общие для всех: это
+   смысловые цвета, а не украшение. */
+:root[data-palette="mist"]{        /* Туман — прохладная бумага */
+  --bg:#EDF0F2;
+  --surface:#F9FBFC;
+  --track:#E2E8EC;
+  --text:#1C2124;
+  --dim:#555D63;
+  --line:#DBE2E7;
+  --border:#7F878D;
+  --accent:#36605A;
+  --lvl1:#E2EBE9; --lvl2:#C0D5D1; --lvl3:#9ABAB4; --lvl4:#74A099; --on-lvl:#1C2124;
+}
+:root[data-palette="sand"]{        /* Песок — тёплая бумага, оливковый */
+  --bg:#F4EFE4;
+  --surface:#FDFAF3;
+  --track:#EDE6D7;
+  --text:#241F17;
+  --dim:#5C5544;
+  --line:#E6DECD;
+  --border:#87806E;
+  --accent:#58652F;
+  --lvl1:#EAEBDC; --lvl2:#D6D9BC; --lvl3:#B8BE94; --lvl4:#969E71; --on-lvl:#241F17;
+}
+:root[data-palette="frost"]{       /* Иней — нейтральная бумага, сливовый */
+  --bg:#F3F3F6;
+  --surface:#FBFBFE;
+  --track:#E9E9EF;
+  --text:#1E1C24;
+  --dim:#565362;
+  --line:#E3E3EB;
+  --border:#83818E;
+  --accent:#574577;
+  --lvl1:#E8E6EF; --lvl2:#D0CBE0; --lvl3:#B1AACB; --lvl4:#8D84AF; --on-lvl:#1E1C24;
+}
+
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#161713;
@@ -522,6 +560,16 @@ nav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.75;s
     <button type="button" role="radio" data-t="light">Светлая</button>
     <button type="button" role="radio" data-t="dark">Тёмная</button>
   </div>
+
+  <p style="margin-top:var(--s3)">Расцветка светлой темы</p>
+  <div class="seg-wide" role="radiogroup" aria-label="Расцветка" id="palSeg">
+    <button type="button" role="radio" data-pal="sage">Шалфей</button>
+    <button type="button" role="radio" data-pal="mist">Туман</button>
+    <button type="button" role="radio" data-pal="sand">Песок</button>
+    <button type="button" role="radio" data-pal="frost">Иней</button>
+  </div>
+  <p>Тёмная тема одна и не меняется: в темноте цветная бумага читается хуже,
+     а глаз к ней привыкает дольше.</p>
 
   <p style="margin-top:var(--s3)" id="exportAge">Копию ещё ни разу не скачивали.</p>
   <button class="btn" type="button" id="exportBtn">Скачать копию журнала</button>
@@ -3247,6 +3295,23 @@ function applyTheme(t){
 document.querySelectorAll('#themeSeg button').forEach(b =>
   b.addEventListener('click', () => { store('mh-theme', b.dataset.t); applyTheme(b.dataset.t); }));
 applyTheme(params.get('theme') || store('mh-theme') || 'auto');
+
+// Расцветка — только для светлой темы. «Шалфей» это сами токены :root,
+// поэтому для него атрибут снимается, а не ставится пустой.
+const PALETTES = ['sage', 'mist', 'sand', 'frost'];
+function applyPalette(p){
+  if (PALETTES.indexOf(p) < 0) p = 'sage';
+  if (p === 'sage') document.documentElement.removeAttribute('data-palette');
+  else document.documentElement.setAttribute('data-palette', p);
+  document.querySelectorAll('#palSeg button').forEach(b =>
+    b.setAttribute('aria-checked', b.dataset.pal === p ? 'true' : 'false'));
+}
+document.querySelectorAll('#palSeg button').forEach(b =>
+  b.addEventListener('click', () => {
+    store('mh-palette', b.dataset.pal);
+    applyPalette(b.dataset.pal);
+  }));
+applyPalette(params.get('palette') || store('mh-palette') || 'sage');
 
 const sheet = $('sheet'), scrim = $('scrim');
 function openSheet(on){ sheet.toggleAttribute('open', on); scrim.toggleAttribute('open', on); }
