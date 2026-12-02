@@ -395,6 +395,7 @@ textarea{
 .rep-t th{text-align:left;font-weight:600;color:var(--dim);padding:4px 6px 4px 0;border-bottom:1px solid var(--border)}
 .rep-t td{padding:5px 6px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
 .rep-t.tight th,.rep-t.tight td{padding:4px 5px 4px 0;white-space:nowrap}
+.rep-t .rep-when{white-space:nowrap;width:1%}
 .rep-wide{overflow-x:auto}
 @media print{ .rep-wide{overflow:visible} }
 .rep-box{height:80px;border:1px solid var(--border);border-radius:var(--r-s)}
@@ -1843,12 +1844,15 @@ function renderReport(){
       (st.eps.length
         ? '<h3 class="rep-h3">Записи за период</h3>' +
           '<p class="rep-note">Всего ' + st.eps.length +
-            (st.eps.length > 40 ? '. Показаны последние 40.' : '.') + '</p>' +
+            (st.eps.length > 100 ? '. Показаны последние 100.' : '.') + '</p>' +
           '<table class="rep-t"><thead><tr><th>Когда</th><th>Что было</th></tr></thead>' +
-          '<tbody>' + st.eps.slice(-40).map(e =>
-            '<tr><td>' + human(e.date) + (e.time ? ', ' + e.time : '') +
+          '<tbody>' + st.eps.slice(-100).map(e =>
+            '<tr><td class="rep-when">' + shortDate(e.date) +
+            (e.time ? ', ' + e.time : '') +
             '<br><span class="rep-sub">внесено ' + esc(enteredText(e)) + '</span></td><td>' +
-            esc(epTitle(e)) +
+            // Текст записи целиком: в ленте он урезан до строки, потому что
+            // там одна строка и есть, а в отчёте его читает врач.
+            (e.text ? esc(e.text).replace(/\n/g, '<br>') : '<span class="rep-sub">без текста</span>') +
             (e.emo.length
               ? '<br><span class="rep-sub">' +
                 esc(e.emo.map(x => x.n.toLowerCase() + ' ' + x.v).join(', ')) + '</span>'
@@ -2764,6 +2768,23 @@ function wireRate(){
     ? '—' : DAY_RATE[today.dayRate];
 }
 
+/* Поле ввода было фиксированной высоты: длинная заметка пряталась в
+   нём с прокруткой, и на телефоне человек не видел, что написал. Теперь
+   поле растёт под текст — это дешевле любой прокрутки внутри поля. */
+function autoGrow(ta){
+  if (!ta) return;
+  const fit = () => {
+    ta.style.height = 'auto';
+    ta.style.height = (ta.scrollHeight + 2) + 'px';
+  };
+  ta.style.overflow = 'hidden';
+  ta.addEventListener('input', fit);
+  // После перерисовки высота считается от пустого поля, поэтому меряем
+  // и сразу, и следующим кадром — до него шрифты могут не встать.
+  fit();
+  requestAnimationFrame(fit);
+}
+
 function renderSub(){
   const body = { intake: subIntake, side: subSide,
                  note: subNote, episode: subEpisode }[sub];
@@ -2774,6 +2795,7 @@ function renderSub(){
   $('subBack').addEventListener('click', () => { sub = ''; editEp = null; renderDay(); });
   ({ intake: wireIntake, side: wireSide,
      note: wireNote, episode: wireEpisode })[sub]();
+  $('main').querySelectorAll('textarea').forEach(autoGrow);
 }
 
 /* ── раздел «Состояние» ──────────────────────────────────────────
