@@ -1866,6 +1866,14 @@ function renderReport(){
               ? '<br><span class="rep-sub">' +
                 esc(e.emo.map(x => x.n.toLowerCase() + ' ' + x.v).join(', ')) + '</span>'
               : '') +
+            // Тело в строке записи не показывалось вовсе: в отчёт оно
+            // попадало только сводкой «телесные симптомы», и врач не видел,
+            // что в этот самый случай болело.
+            (Object.keys(e.body || {}).length
+              ? '<br><span class="rep-sub">тело: ' +
+                esc(Object.keys(e.body).map(n => n.toLowerCase() + ' ' + e.body[n]).join(', ')) +
+                '</span>'
+              : '') +
             (e.situation
               ? '<br><span class="rep-sub">перед этим: ' +
                 esc(e.situation).replace(/\n/g, '<br>') + '</span>'
