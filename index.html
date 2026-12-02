@@ -118,6 +118,7 @@
 html{height:100%;-webkit-text-size-adjust:100%}
 body{
   margin:0;height:100vh;height:100dvh;
+  overflow-wrap:anywhere;
   background:var(--bg);color:var(--text);
   font:400 var(--fs-m)/1.45 var(--ui);
   display:flex;flex-direction:column;
@@ -244,6 +245,10 @@ main{flex:1;overflow-y:auto;padding:0 var(--s3);-webkit-overflow-scrolling:touch
 
 .chips{display:flex;gap:var(--s1);overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
 .chips.wrap{flex-wrap:wrap;overflow:visible}
+/* В рядах, которые и так переносятся, длинное своё слово переносится
+   внутри чипа, а не обрезается и не тянет ряд за край экрана.
+   В горизонтальных лентах чип остаётся в одну строку. */
+.chips.wrap .chip{white-space:normal;text-align:left;line-height:1.25}
 /* display:flex у класса сильнее, чем display:none у атрибута hidden:
    скрытые списки оставались на экране. Правило одно на всё приложение,
    иначе эта ловушка срабатывает при каждом новом раскрытии. */
@@ -272,6 +277,7 @@ main{flex:1;overflow-y:auto;padding:0 var(--s3);-webkit-overflow-scrolling:touch
   flex:none;min-height:44px;padding:0 var(--s2);
   border:1px solid var(--border);border-radius:22px;background:var(--surface);
   font-size:var(--fs-s);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  max-width:100%;overflow:hidden;
 }
 .chip[data-sev="1"],.chip[data-sev="2"],.chip[data-sev="3"]{
   border-color:var(--side);color:var(--side);font-weight:600;
@@ -1746,6 +1752,9 @@ function renderReport(){
         '<td>' + (epCount[d.date] || '—') + '</td></tr>').join('')
     : '<tr><td colspan="' + (4 + dayCols.length) + '">за период ничего не записано</td></tr>';
 
+  const dayNotes = st.list.filter(d => d.note && d.note.trim())
+    .sort((a, b) => a.date < b.date ? -1 : 1);
+
   const scoreRows = st.scores.length
     ? st.scores.map(s => '<tr><td>' + human(s.date) + '</td><td>' +
         SCALE_DEFS[s.scale].name + '</td><td>' + s.total + ' из ' + SCALE_DEFS[s.scale].max +
@@ -1858,12 +1867,24 @@ function renderReport(){
                 esc(e.emo.map(x => x.n.toLowerCase() + ' ' + x.v).join(', ')) + '</span>'
               : '') +
             (e.situation
-              ? '<br><span class="rep-sub">перед этим: ' + esc(e.situation) + '</span>'
+              ? '<br><span class="rep-sub">перед этим: ' +
+                esc(e.situation).replace(/\n/g, '<br>') + '</span>'
               : '') +
             (e.unknown
-              ? '<br><span class="rep-sub">своими словами: ' + esc(e.unknown) + '</span>'
+              ? '<br><span class="rep-sub">своими словами: ' +
+                esc(e.unknown).replace(/\n/g, '<br>') + '</span>'
               : '') +
             '</td></tr>').join('') + '</tbody></table>'
+        : '') +
+
+      (dayNotes.length
+        ? '<h3 class="rep-h3">Уточнить у врача</h3>' +
+          '<p class="rep-note">Записано в дневнике в эти дни.</p>' +
+          '<table class="rep-t"><thead><tr><th>Когда</th><th>Что уточнить</th></tr></thead>' +
+          '<tbody>' + dayNotes.map(d =>
+            '<tr><td class="rep-when">' + shortDate(d.date) + '</td><td>' +
+            esc(d.note).replace(/\n/g, '<br>') + '</td></tr>').join('') +
+          '</tbody></table>'
         : '') +
 
       (questions().length
@@ -2209,6 +2230,7 @@ function renderPlan(){
       'уведомлений в веб-версии нет — для них событие надо класть в Календарь телефона.</p>' +
     '<p class="saved" id="saved"></p>';
   const ta = $('planArea');
+  autoGrow(ta);
   ta.value = today.plan || '';
   ta.addEventListener('input', () => { today.plan = ta.value; queueSave(); });
 }
@@ -2576,6 +2598,9 @@ function wireEpisode(){
 
   const save = () => {
     if (status !== 'ready') { flash('Данные не читаются — запись не сохранена', true); return; }
+    // Полсекунды отсрочки — и экран может смениться: полей уже нет,
+    // сохранять нечего. Без этой проверки падало чтение `.value`.
+    if (!$('epTime') || !$('epSit')) return;
     const was = curEp();
     const rec = normalizeEpisode(Object.assign({
       id: editEp || newId(), date: today.date,
@@ -2719,7 +2744,12 @@ function wireEpisode(){
   $('emoUnk').addEventListener('click', () => {
     const t = $('epUnknown');
     t.hidden = !t.hidden;
-    if (!t.hidden) t.focus();
+    if (!t.hidden) {
+      // Высота скрытого поля равна нулю, и раскрытое оно осталось бы
+      // в два пикселя: пересчитываем сразу, как показали.
+      if (t.fit) t.fit();
+      t.focus();
+    }
   });
 
   let tu;
@@ -2778,6 +2808,7 @@ function autoGrow(ta){
     ta.style.height = (ta.scrollHeight + 2) + 'px';
   };
   ta.style.overflow = 'hidden';
+  ta.fit = fit;                        // чтобы пересчитать без события
   ta.addEventListener('input', fit);
   // После перерисовки высота считается от пустого поля, поэтому меряем
   // и сразу, и следующим кадром — до него шрифты могут не встать.
@@ -3482,7 +3513,12 @@ document.querySelectorAll('#palSeg button').forEach(b =>
 applyPalette(params.get('palette') || store('mh-palette') || 'sage');
 
 const sheet = $('sheet'), scrim = $('scrim');
-function openSheet(on){ sheet.toggleAttribute('open', on); scrim.toggleAttribute('open', on); }
+function openSheet(on){
+  sheet.toggleAttribute('open', on);
+  scrim.toggleAttribute('open', on);
+  // Высоту поля считаем на открытии: у скрытого листа она равна нулю.
+  if (on) sheet.querySelectorAll('textarea').forEach(autoGrow);
+}
 $('gear').addEventListener('click', () => openSheet(true));
 $('closeSheet').addEventListener('click', () => openSheet(false));
 scrim.addEventListener('click', () => openSheet(false));
